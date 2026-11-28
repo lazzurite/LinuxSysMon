@@ -1,0 +1,335 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type RAMInfo struct {
+	Total     float64
+	Used      float64
+	Available float64
+	Percent   float64
+}
+
+func GetRAMInf() (RAMInfo, error) {
+	output, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return RAMInfo{}, err
+	}
+
+	var memTotal, memAvailable float64
+	for _, line := range strings.Split(string(output), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "MemTotal:":
+			memTotal, _ = strconv.ParseFloat(fields[1], 64)
+		case "MemAvailable:":
+			memAvailable, _ = strconv.ParseFloat(fields[1], 64)
+		}
+	}
+
+	if memTotal == 0 {
+		return RAMInfo{}, fmt.Errorf("failed to read MemTotal")
+	}
+
+	const KBtoGB = 1024 * 1024
+	totalGB := memTotal / KBtoGB
+	availGB := memAvailable / KBtoGB
+	usedGB := totalGB - availGB
+	percent := (usedGB / totalGB) * 100
+
+	return RAMInfo{
+		Total:     totalGB,
+		Used:      usedGB,
+		Available: availGB,
+		Percent:   percent,
+	}, nil
+}
+
+func GetUptime() (time.Duration, error) {
+	data, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return 0, err
+	}
+
+	var uptimeSeconds float64
+
+	_, err = fmt.Sscan(string(data), &uptimeSeconds)
+	if err != nil {
+		return 0, err
+	}
+
+	uptime := time.Duration(uptimeSeconds * float64(time.Second))
+	return uptime, nil
+}
+
+func GetDiskInf() ([]float32, error) {
+	var stat syscall.Statfs_t
+	err := syscall.Statfs("/", &stat)
+	if err != nil {
+		return nil, err
+	}
+
+	totalBytes := float32(stat.Blocks) * float32(stat.Bsize) / (1024 * 1024 * 1024)
+	freeBytes := float32(stat.Bavail) * float32(stat.Bsize) / (1024 * 1024 * 1024)
+	usedBytes := totalBytes - freeBytes
+
+	return []float32{totalBytes, usedBytes, freeBytes}, nil
+
+}
+func readCPU() (uint64, uint64) {
+	// Reading and calculating CPU usage
+	output, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, 0
+	}
+	var label string
+	var user, nice, system, idle, iowait, irq, softirq, steal uint64
+
+	_, err = fmt.Sscan(string(output),
+		&label, &user, &nice, &system, &idle, &iowait, &irq, &softirq, &steal,
+	)
+	if err != nil {
+		return 0, 0
+	}
+
+	total := user + nice + system + idle + iowait + irq + softirq + steal
+	idleVal := idle + iowait
+	return idleVal, total
+}
+func GetCPUInf() (float32, float32) {
+	// Reading CPU usage
+	idle1, total1 := readCPU()
+	time.Sleep(100 * time.Millisecond)
+	idle2, total2 := readCPU()
+
+	if total2 <= total1 {
+		return 0, 0
+	}
+
+	totalDelta := float32(total2 - total1)
+	idleDelta := float32(idle2 - idle1)
+
+	cpuPercent := ((totalDelta - idleDelta) / totalDelta) * 100
+
+	//Getting proc temperature
+	tempData, err := os.ReadFile("/sys/class/thermal/thermal_zone3/temp")
+	if err != nil {
+		return cpuPercent, 0
+	}
+	var temp int
+	fmt.Sscan(string(tempData), &temp)
+
+	procTemp := float32(temp) / 1000.0
+
+	return cpuPercent, procTemp
+}
+
+type GPUInfo struct {
+	Name     string
+	Usage    float64
+	Temp     float64
+	MemUsed  float64
+	MemTotal float64
+}
+type GPUDevice struct {
+	VendorID   string
+	CardPath   string // e.g. "/sys/class/drm/card1"
+	DevicePath string // e.g. "/sys/class/drm/card1/device"
+}
+
+func getGPUDevices() []GPUDevice {
+	var devices []GPUDevice
+	for i := 0; i <= 9; i++ {
+		cardPath := fmt.Sprintf("/sys/class/drm/card%d", i)
+		devicePath := cardPath + "/device"
+		vendorFile := devicePath + "/vendor"
+		data, err := os.ReadFile(vendorFile)
+		if err != nil {
+			continue
+		}
+		vendorID := strings.TrimSpace(string(data))
+		devices = append(devices, GPUDevice{
+			VendorID:   vendorID,
+			CardPath:   cardPath,
+			DevicePath: devicePath,
+		})
+	}
+	return devices
+}
+
+func GetGPUInf() ([]GPUInfo, error) {
+	devices := getGPUDevices()
+	var gpus []GPUInfo
+
+	for _, dev := range devices {
+		var info GPUInfo
+		var err error
+
+		switch dev.VendorID {
+		case "0x10de": // NVIDIA
+			info, err = readNvidiaGPU()
+
+		case "0x1002": // AMD and AMD integrated
+			info, err = readAMDGPU(dev.DevicePath)
+
+		case "0x8086": // Intel integrated
+			info, err = readIntelGPU(dev.CardPath)
+
+		default:
+			continue
+		}
+
+		if err == nil {
+			gpus = append(gpus, info)
+		}
+	}
+
+	return gpus, nil
+}
+
+// NVIDIA: Uses nvidia-smi CLI
+func readNvidiaGPU() (GPUInfo, error) {
+	cmd := exec.Command("nvidia-smi",
+		"--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total",
+		"--format=csv,noheader,nounits",
+	)
+	out, err := cmd.Output()
+	if err != nil {
+		return GPUInfo{}, err
+	}
+	// Output format: "NVIDIA GeForce RTX 3060, 15, 48, 1200, 12288"
+	parts := strings.Split(strings.TrimSpace(string(out)), ",")
+	if len(parts) < 5 || len(parts) > 5 {
+		return GPUInfo{}, fmt.Errorf("unexpected nvidia-smi format")
+	}
+	usage, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+	temp, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64)
+	memUsed, _ := strconv.ParseFloat(strings.TrimSpace(parts[3]), 64)
+	memTotal, _ := strconv.ParseFloat(strings.TrimSpace(parts[4]), 64)
+	return GPUInfo{
+		Name:     strings.TrimSpace(parts[0]),
+		Usage:    usage,
+		Temp:     temp,
+		MemUsed:  memUsed,
+		MemTotal: memTotal,
+	}, nil
+}
+
+func readAMDGPU(devicePath string) (GPUInfo, error) {
+	readVal := func(filename string) float64 {
+		data, err := os.ReadFile(devicePath + "/" + filename)
+		if err != nil {
+			return 0
+		}
+		val, _ := strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
+		return val
+	}
+	usage := readVal("gpu_busy_percent")
+	// sysfs VRAM counters are in bytes
+	memUsed := readVal("mem_info_vram_used") / (1024 * 1024)
+	memTotal := readVal("mem_info_vram_total") / (1024 * 1024)
+	return GPUInfo{
+		Name:     "AMD Radeon Graphics",
+		Usage:    usage,
+		MemUsed:  memUsed,
+		MemTotal: memTotal,
+	}, nil
+}
+func readIntelGPU(cardPath string) (GPUInfo, error) {
+	// 1. Get current & max GPU frequency
+	readFreq := func(file string) float64 {
+		data, err := os.ReadFile(cardPath + "/" + file)
+		if err != nil {
+			return 0
+		}
+		var val float64
+		fmt.Sscan(string(data), &val)
+		return val
+	}
+
+	actFreq := readFreq("gt_act_freq_mhz")
+	maxFreq := readFreq("gt_max_freq_mhz")
+
+	var usage float64
+	if maxFreq > 0 {
+		usage = (actFreq / maxFreq) * 100
+	}
+
+	//Fetching the real model name via lspci
+	name := "Intel Integrated Graphics"
+	if out, err := exec.Command("lspci", "-d", "8086::0300").Output(); err == nil {
+		lines := strings.Split(string(out), ": ")
+		if len(lines) > 1 {
+			name = strings.TrimSpace(lines[len(lines)-1])
+		}
+	}
+
+	_, temp := GetCPUInf() //Same temperature ad proc
+
+	return GPUInfo{
+		Name:     name,
+		Usage:    usage,
+		Temp:     float64(temp),
+		MemUsed:  0, // Shares host system RAM
+		MemTotal: 0,
+	}, nil
+}
+
+func GetBatInf() (int, string, float64, int) {
+	cap, err := os.ReadFile("/sys/class/power_supply/BAT0/capacity")
+	if err != nil {
+		return 0, "error", 0, 0
+	}
+	capacity, err := strconv.Atoi(strings.TrimSpace(string(cap)))
+	if err != nil {
+		return 0, "error", 0, 0
+	}
+
+	stat, err := os.ReadFile("/sys/class/power_supply/BAT0/status")
+	if err != nil {
+		return capacity, "error", 0, 0
+	}
+
+	status := strings.TrimSpace(string(stat))
+
+	chf, err := os.ReadFile("/sys/class/power_supply/BAT0/charge_full")
+	if err != nil {
+		return capacity, status, 0, 0
+	}
+	chargeFull, err := strconv.Atoi(strings.TrimSpace(string(chf)))
+	if err != nil {
+		return capacity, status, 0, 0
+	}
+
+	chfd, err := os.ReadFile("/sys/class/power_supply/BAT0/charge_full_design")
+	if err != nil {
+		return capacity, status, 0, 0
+	}
+	chargeFullDesign, err := strconv.Atoi(strings.TrimSpace(string(chfd)))
+	if err != nil {
+		return capacity, status, 0, 0
+	}
+
+	batHealth := (float64(chargeFull) / float64(chargeFullDesign)) * 100
+
+	cyclesAmount, err := os.ReadFile("/sys/class/power_supply/BAT0/cycle_count")
+	if err != nil {
+		return capacity, status, batHealth, 0
+	}
+	cyclesAm, err := strconv.Atoi(strings.TrimSpace(string(cyclesAmount)))
+	if err != nil {
+		return capacity, status, batHealth, 0
+	}
+
+	return capacity, status, batHealth, cyclesAm
+}
