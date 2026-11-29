@@ -106,6 +106,18 @@ func readCPU() (uint64, uint64) {
 	idleVal := idle + iowait
 	return idleVal, total
 }
+
+// Reads the CPU temperature in degrees Celsius
+func readCPUTemp() float32 {
+	tempData, err := os.ReadFile("/sys/class/thermal/thermal_zone3/temp")
+	if err != nil {
+		return 0
+	}
+	var temp int
+	fmt.Sscan(string(tempData), &temp)
+	return float32(temp) / 1000.0
+}
+
 func GetCPUInf() (float32, float32) {
 	// Reading CPU usage
 	idle1, total1 := readCPU()
@@ -121,17 +133,7 @@ func GetCPUInf() (float32, float32) {
 
 	cpuPercent := ((totalDelta - idleDelta) / totalDelta) * 100
 
-	//Getting proc temperature
-	tempData, err := os.ReadFile("/sys/class/thermal/thermal_zone3/temp")
-	if err != nil {
-		return cpuPercent, 0
-	}
-	var temp int
-	fmt.Sscan(string(tempData), &temp)
-
-	procTemp := float32(temp) / 1000.0
-
-	return cpuPercent, procTemp
+	return cpuPercent, readCPUTemp()
 }
 
 type GPUInfo struct {
@@ -274,7 +276,7 @@ func readIntelGPU(cardPath string) (GPUInfo, error) {
 		}
 	}
 
-	_, temp := GetCPUInf() //Same temperature ad proc
+	temp := readCPUTemp() // Same temperature as proc
 
 	return GPUInfo{
 		Name:     name,
@@ -285,51 +287,119 @@ func readIntelGPU(cardPath string) (GPUInfo, error) {
 	}, nil
 }
 
-func GetBatInf() (int, string, float64, int) {
+type BatInfo struct {
+	Capacity     int
+	Status       string
+	BatHealth    float64
+	CyclesAmount int
+	HasBattery   bool
+}
+
+func GetBatInf() BatInfo {
 	cap, err := os.ReadFile("/sys/class/power_supply/BAT0/capacity")
 	if err != nil {
-		return 0, "error", 0, 0
+		return BatInfo{
+			Capacity:     0,
+			Status:       "",
+			BatHealth:    0,
+			CyclesAmount: 0,
+			HasBattery:   false,
+		}
 	}
 	capacity, err := strconv.Atoi(strings.TrimSpace(string(cap)))
 	if err != nil {
-		return 0, "error", 0, 0
+		return BatInfo{
+			Capacity:     0,
+			Status:       "",
+			BatHealth:    0,
+			CyclesAmount: 0,
+			HasBattery:   false,
+		}
 	}
 
 	stat, err := os.ReadFile("/sys/class/power_supply/BAT0/status")
 	if err != nil {
-		return capacity, "error", 0, 0
+		return BatInfo{
+			Capacity:     0,
+			Status:       "",
+			BatHealth:    0,
+			CyclesAmount: 0,
+			HasBattery:   false,
+		}
 	}
 
 	status := strings.TrimSpace(string(stat))
 
 	chf, err := os.ReadFile("/sys/class/power_supply/BAT0/charge_full")
 	if err != nil {
-		return capacity, status, 0, 0
+		return BatInfo{
+			Capacity:     0,
+			Status:       "",
+			BatHealth:    0,
+			CyclesAmount: 0,
+			HasBattery:   false,
+		}
 	}
 	chargeFull, err := strconv.Atoi(strings.TrimSpace(string(chf)))
 	if err != nil {
-		return capacity, status, 0, 0
+		return BatInfo{
+			Capacity:     0,
+			Status:       "",
+			BatHealth:    0,
+			CyclesAmount: 0,
+			HasBattery:   false,
+		}
 	}
 
 	chfd, err := os.ReadFile("/sys/class/power_supply/BAT0/charge_full_design")
 	if err != nil {
-		return capacity, status, 0, 0
+		return BatInfo{
+			Capacity:     0,
+			Status:       "",
+			BatHealth:    0,
+			CyclesAmount: 0,
+			HasBattery:   false,
+		}
 	}
 	chargeFullDesign, err := strconv.Atoi(strings.TrimSpace(string(chfd)))
 	if err != nil {
-		return capacity, status, 0, 0
+		return BatInfo{
+			Capacity:     0,
+			Status:       "",
+			BatHealth:    0,
+			CyclesAmount: 0,
+			HasBattery:   false,
+		}
 	}
 
 	batHealth := (float64(chargeFull) / float64(chargeFullDesign)) * 100
 
 	cyclesAmount, err := os.ReadFile("/sys/class/power_supply/BAT0/cycle_count")
 	if err != nil {
-		return capacity, status, batHealth, 0
+		return BatInfo{
+			Capacity:     0,
+			Status:       "",
+			BatHealth:    0,
+			CyclesAmount: 0,
+			HasBattery:   false,
+		}
 	}
 	cyclesAm, err := strconv.Atoi(strings.TrimSpace(string(cyclesAmount)))
 	if err != nil {
-		return capacity, status, batHealth, 0
+		return BatInfo{
+			Capacity:     0,
+			Status:       "",
+			BatHealth:    0,
+			CyclesAmount: 0,
+			HasBattery:   false,
+		}
 	}
 
-	return capacity, status, batHealth, cyclesAm
+	return BatInfo{
+		Capacity:     capacity,
+		Status:       status,
+		BatHealth:    batHealth,
+		CyclesAmount: cyclesAm,
+		HasBattery:   true,
+	}
 }

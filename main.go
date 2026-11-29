@@ -22,6 +22,6 @@ func main() {
 				gpu.Name, gpu.MemUsed/1024, gpu.MemTotal/1024, gpu.Usage, gpu.Temp)
 		}
 	}
-	cap, status, health, cycles := GetBatInf()
-	fmt.Printf("Battery: %d%% | Status: %s | Health: %.2f%% | Cycles: %d\n", cap, status, health, cycles)
+	battery := GetBatInf()
+	fmt.Printf("Battery: %d%% | Status: %s | Health: %.2f%% | Cycles: %d\n", battery.Capacity, battery.Status, battery.BatHealth, battery.CyclesAmount)
 }
