@@ -72,18 +72,28 @@ func GetUptime() (time.Duration, error) {
 	return uptime, nil
 }
 
-func GetDiskInf() ([]float32, error) {
+type DiskInfo struct {
+	Total     float64
+	Used      float64
+	Available float64
+}
+
+func GetDiskInf() (DiskInfo, error) {
 	var stat syscall.Statfs_t
 	err := syscall.Statfs("/", &stat)
 	if err != nil {
-		return nil, err
+		return DiskInfo{}, err
 	}
 
-	totalBytes := float32(stat.Blocks) * float32(stat.Bsize) / (1024 * 1024 * 1024)
-	freeBytes := float32(stat.Bavail) * float32(stat.Bsize) / (1024 * 1024 * 1024)
+	totalBytes := float64(stat.Blocks) * float64(stat.Bsize) / (1024 * 1024 * 1024)
+	freeBytes := float64(stat.Bavail) * float64(stat.Bsize) / (1024 * 1024 * 1024)
 	usedBytes := totalBytes - freeBytes
 
-	return []float32{totalBytes, usedBytes, freeBytes}, nil
+	return DiskInfo{
+		Total:     totalBytes,
+		Used:      usedBytes,
+		Available: freeBytes,
+	}, nil
 
 }
 func readCPU() (uint64, uint64) {
@@ -118,14 +128,19 @@ func readCPUTemp() float32 {
 	return float32(temp) / 1000.0
 }
 
-func GetCPUInf() (float32, float32) {
+type CPUInfo struct {
+	CPUPercent float32
+	CPUTemp    float32
+}
+
+func GetCPUInf() CPUInfo {
 	// Reading CPU usage
 	idle1, total1 := readCPU()
 	time.Sleep(100 * time.Millisecond)
 	idle2, total2 := readCPU()
 
 	if total2 <= total1 {
-		return 0, 0
+		return CPUInfo{}
 	}
 
 	totalDelta := float32(total2 - total1)
@@ -133,7 +148,7 @@ func GetCPUInf() (float32, float32) {
 
 	cpuPercent := ((totalDelta - idleDelta) / totalDelta) * 100
 
-	return cpuPercent, readCPUTemp()
+	return CPUInfo{CPUPercent: cpuPercent, CPUTemp: readCPUTemp()}
 }
 
 type GPUInfo struct {
@@ -401,5 +416,44 @@ func GetBatInf() BatInfo {
 		BatHealth:    batHealth,
 		CyclesAmount: cyclesAm,
 		HasBattery:   true,
+	}
+}
+
+// Colleting all system stats intp one struct
+type Stats struct {
+	CPU  CPUInfo
+	RAM  RAMInfo
+	Disk DiskInfo
+	GPU  []GPUInfo
+	Bat  BatInfo
+}
+
+func CollectStats() Stats {
+	var proc CPUInfo
+	var ram RAMInfo
+	var bat BatInfo
+	var gpu []GPUInfo
+	var disk DiskInfo
+
+	proc = GetCPUInf()
+	ram, err := GetRAMInf()
+	if err != nil {
+		return Stats{}
+	}
+	bat = GetBatInf()
+	gpu, err = GetGPUInf()
+	if err != nil {
+		return Stats{}
+	}
+	disk, err = GetDiskInf()
+	if err != nil {
+		return Stats{}
+	}
+	return Stats{
+		CPU:  proc,
+		RAM:  ram,
+		Disk: disk,
+		GPU:  gpu,
+		Bat:  bat,
 	}
 }
