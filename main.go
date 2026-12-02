@@ -31,4 +31,6 @@ func main() {
 	} else {
 		fmt.Println("Battery: Not detected")
 	}
+
+	fmt.Printf("Uptime: %s\n", stats.Uptime)
 }

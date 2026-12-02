@@ -78,6 +78,7 @@ type DiskInfo struct {
 	Available float64
 }
 
+// Collecting hard drive info
 func GetDiskInf() (DiskInfo, error) {
 	var stat syscall.Statfs_t
 	err := syscall.Statfs("/", &stat)
@@ -164,6 +165,7 @@ type GPUDevice struct {
 	DevicePath string // e.g. "/sys/class/drm/card1/device"
 }
 
+// Finding available GPU devices
 func getGPUDevices() []GPUDevice {
 	var devices []GPUDevice
 	for i := 0; i <= 9; i++ {
@@ -184,6 +186,7 @@ func getGPUDevices() []GPUDevice {
 	return devices
 }
 
+// Collecting GPU Info
 func GetGPUInf() ([]GPUInfo, error) {
 	devices := getGPUDevices()
 	var gpus []GPUInfo
@@ -192,6 +195,7 @@ func GetGPUInf() ([]GPUInfo, error) {
 		var info GPUInfo
 		var err error
 
+		//Laptops and some PCs have multiple GPUs
 		switch dev.VendorID {
 		case "0x10de": // NVIDIA
 			info, err = readNvidiaGPU()
@@ -310,6 +314,7 @@ type BatInfo struct {
 	HasBattery   bool
 }
 
+// Collecting battery info
 func GetBatInf() BatInfo {
 	cap, err := os.ReadFile("/sys/class/power_supply/BAT0/capacity")
 	if err != nil {
@@ -421,11 +426,12 @@ func GetBatInf() BatInfo {
 
 // Colleting all system stats intp one struct
 type Stats struct {
-	CPU  CPUInfo
-	RAM  RAMInfo
-	Disk DiskInfo
-	GPU  []GPUInfo
-	Bat  BatInfo
+	CPU    CPUInfo
+	RAM    RAMInfo
+	Disk   DiskInfo
+	GPU    []GPUInfo
+	Bat    BatInfo
+	Uptime time.Duration
 }
 
 func CollectStats() Stats {
@@ -434,6 +440,7 @@ func CollectStats() Stats {
 	var bat BatInfo
 	var gpu []GPUInfo
 	var disk DiskInfo
+	var uptime time.Duration
 
 	proc = GetCPUInf()
 	ram, err := GetRAMInf()
@@ -449,11 +456,16 @@ func CollectStats() Stats {
 	if err != nil {
 		return Stats{}
 	}
+	uptime, err = GetUptime()
+	if err != nil {
+		return Stats{}
+	}
 	return Stats{
-		CPU:  proc,
-		RAM:  ram,
-		Disk: disk,
-		GPU:  gpu,
-		Bat:  bat,
+		CPU:    proc,
+		RAM:    ram,
+		Disk:   disk,
+		GPU:    gpu,
+		Bat:    bat,
+		Uptime: uptime,
 	}
 }
