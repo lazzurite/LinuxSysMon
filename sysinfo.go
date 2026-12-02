@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -120,13 +121,46 @@ func readCPU() (uint64, uint64) {
 
 // Reads the CPU temperature in degrees Celsius
 func readCPUTemp() float32 {
-	tempData, err := os.ReadFile("/sys/class/thermal/thermal_zone3/temp")
-	if err != nil {
-		return 0
+	//Check standard desktop/laptop hwmon CPU drivers
+	hwmons, _ := filepath.Glob("/sys/class/hwmon/hwmon*")
+	for _, dir := range hwmons {
+		nameBytes, err := os.ReadFile(dir + "/name")
+		if err != nil {
+			continue
+		}
+		name := strings.TrimSpace(string(nameBytes))
+		if name == "coretemp" || name == "k10temp" || name == "zenpower" {
+			//Checking different processors models
+			tempData, err := os.ReadFile(dir + "/temp1_input")
+			if err == nil {
+				var temp int
+				if _, err := fmt.Sscan(strings.TrimSpace(string(tempData)), &temp); err == nil && temp > 0 {
+					return float32(temp) / 1000.0
+				}
+			}
+		}
 	}
-	var temp int
-	fmt.Sscan(string(tempData), &temp)
-	return float32(temp) / 1000.0
+
+	//Fallback to ACPI thermal_zone* (common on laptops)
+	zones, _ := filepath.Glob("/sys/class/thermal/thermal_zone*")
+	for _, zone := range zones {
+		typeBytes, err := os.ReadFile(zone + "/type")
+		if err != nil {
+			continue
+		}
+		zoneType := strings.TrimSpace(string(typeBytes))
+		if zoneType == "x86_pkg_temp" || zoneType == "acpitz" {
+			tempData, err := os.ReadFile(zone + "/temp")
+			if err == nil {
+				var temp int
+				if _, err := fmt.Sscan(strings.TrimSpace(string(tempData)), &temp); err == nil && temp > 0 {
+					return float32(temp) / 1000.0
+				}
+			}
+		}
+	}
+
+	return 0
 }
 
 type CPUInfo struct {
