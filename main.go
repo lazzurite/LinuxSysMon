@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image/color"
+	"runtime/debug"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -12,13 +13,14 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
+// Defining coloring struct and implementing methods
 type colorTheme struct {
 	fyne.Theme
 	fg      color.Color
 	primary color.Color
 }
 
-// Func for coloring the widgets
+// Overriding Color method for theme
 func (t colorTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
 	if name == theme.ColorNameForeground && t.fg != nil {
 		return t.fg
@@ -29,6 +31,7 @@ func (t colorTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) c
 	return t.Theme.Color(name, variant)
 }
 
+// Funcs that color labels and progressbars
 func themedLabel(c color.Color, l *widget.Label) fyne.CanvasObject {
 	return container.NewThemeOverride(l, colorTheme{Theme: theme.DefaultTheme(), fg: c})
 }
@@ -39,8 +42,8 @@ func themedBar(c color.Color, b *widget.ProgressBar) fyne.CanvasObject {
 
 func main() {
 	ticker := time.NewTicker(1 * time.Second)
-	//Building Fyne window
 
+	//Building Fyne window
 	a := app.New()
 	w := a.NewWindow("Linux System Monitor by lazzurite")
 	w.Resize(fyne.NewSize(1200, 800))
@@ -81,11 +84,21 @@ func main() {
 		UptimeLabel,
 	))
 
+	//using Fyne anonimous func to update every second (Fyne.Do)
 	go func() {
+		//If something went wrong :)
+		defer func() {
+			if r := recover(); r != nil {
+				fmt.Println("Recovered:", r)
+				statusLabel.SetText(string(debug.Stack()))
+			}
+		}()
 		for range ticker.C {
-			fyne.Do(func() {
 
-				stats := CollectStats()
+			stats := CollectStats()
+			fyne.Do(func() {
+				statusLabel.SetText("Updating every second")
+
 				CPULabel.SetText(fmt.Sprintf("CPU:     %.1f%% | Temp: %.1f°C", stats.CPU.CPUPercent, stats.CPU.CPUTemp))
 				CPUProgressBar.SetValue(float64(stats.CPU.CPUPercent) / 100)
 
@@ -96,7 +109,6 @@ func main() {
 						gpuBox.Objects = []fyne.CanvasObject{widget.NewLabel("GPU:     None detected")}
 						gpuBox.Refresh()
 					}
-					return
 				}
 
 				if len(progressBars) != len(stats.GPU) {
@@ -144,7 +156,7 @@ func main() {
 					BatProgressBar.SetValue(0)
 				}
 
-				UptimeLabel.SetText(fmt.Sprintf("Uptime: %s", stats.Uptime))
+				UptimeLabel.SetText(fmt.Sprintf("Uptime: %s", stats.Uptime.Truncate(time.Second)))
 
 			})
 		}

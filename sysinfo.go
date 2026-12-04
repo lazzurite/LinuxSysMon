@@ -224,6 +224,7 @@ func getGPUDevices() []GPUDevice {
 func GetGPUInf() ([]GPUInfo, error) {
 	devices := getGPUDevices()
 	var gpus []GPUInfo
+	nvidiaIdx := 0
 
 	for _, dev := range devices {
 		var info GPUInfo
@@ -232,7 +233,8 @@ func GetGPUInf() ([]GPUInfo, error) {
 		//Laptops and some PCs have multiple GPUs
 		switch dev.VendorID {
 		case "0x10de": // NVIDIA
-			info, err = readNvidiaGPU()
+			info, err = readNvidiaGPU(nvidiaIdx)
+			nvidiaIdx++
 
 		case "0x1002": // AMD and AMD integrated
 			info, err = readAMDGPU(dev.DevicePath)
@@ -253,7 +255,7 @@ func GetGPUInf() ([]GPUInfo, error) {
 }
 
 // NVIDIA: Uses nvidia-smi CLI
-func readNvidiaGPU() (GPUInfo, error) {
+func readNvidiaGPU(index int) (GPUInfo, error) {
 	cmd := exec.Command("nvidia-smi",
 		"--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total",
 		"--format=csv,noheader,nounits",
@@ -262,9 +264,13 @@ func readNvidiaGPU() (GPUInfo, error) {
 	if err != nil {
 		return GPUInfo{}, err
 	}
-	// Output format: "NVIDIA GeForce RTX 3060, 15, 48, 1200, 12288"
-	parts := strings.Split(strings.TrimSpace(string(out)), ",")
-	if len(parts) < 5 || len(parts) > 5 {
+	// Output format: "NVIDIA GeForce RTX 3060, 15, 48, 1200, 12288" (one line per GPU)
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if index < 0 || index >= len(lines) {
+		return GPUInfo{}, fmt.Errorf("unexpected nvidia-smi format")
+	}
+	parts := strings.Split(strings.TrimSpace(lines[index]), ",")
+	if len(parts) != 5 {
 		return GPUInfo{}, fmt.Errorf("unexpected nvidia-smi format")
 	}
 	usage, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
@@ -293,9 +299,20 @@ func readAMDGPU(devicePath string) (GPUInfo, error) {
 	// sysfs VRAM counters are in bytes
 	memUsed := readVal("mem_info_vram_used") / (1024 * 1024)
 	memTotal := readVal("mem_info_vram_total") / (1024 * 1024)
+
+	var temp float64
+	if matches, err := filepath.Glob(devicePath + "/hwmon/hwmon*/temp1_input"); err == nil && len(matches) > 0 {
+		if data, err := os.ReadFile(matches[0]); err == nil {
+			if val, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64); err == nil {
+				temp = val / 1000.0
+			}
+		}
+	}
+
 	return GPUInfo{
 		Name:     "AMD Radeon Graphics",
 		Usage:    usage,
+		Temp:     temp,
 		MemUsed:  memUsed,
 		MemTotal: memTotal,
 	}, nil
@@ -350,7 +367,12 @@ type BatInfo struct {
 
 // Collecting battery info
 func GetBatInf() BatInfo {
-	cap, err := os.ReadFile("/sys/class/power_supply/BAT0/capacity")
+	matches, err := filepath.Glob("/sys/class/power_supply/BAT*")
+	if err != nil || len(matches) == 0 {
+		return BatInfo{HasBattery: false}
+	}
+	batPath := matches[0]
+	cap, err := os.ReadFile(batPath + "/capacity")
 	if err != nil {
 		return BatInfo{
 			Capacity:     0,
@@ -371,7 +393,7 @@ func GetBatInf() BatInfo {
 		}
 	}
 
-	stat, err := os.ReadFile("/sys/class/power_supply/BAT0/status")
+	stat, err := os.ReadFile(batPath + "/status")
 	if err != nil {
 		return BatInfo{
 			Capacity:     0,
@@ -384,7 +406,7 @@ func GetBatInf() BatInfo {
 
 	status := strings.TrimSpace(string(stat))
 
-	chf, err := os.ReadFile("/sys/class/power_supply/BAT0/charge_full")
+	chf, err := os.ReadFile(batPath + "/charge_full")
 	if err != nil {
 		return BatInfo{
 			Capacity:     0,
@@ -405,7 +427,7 @@ func GetBatInf() BatInfo {
 		}
 	}
 
-	chfd, err := os.ReadFile("/sys/class/power_supply/BAT0/charge_full_design")
+	chfd, err := os.ReadFile(batPath + "/charge_full_design")
 	if err != nil {
 		return BatInfo{
 			Capacity:     0,
@@ -428,24 +450,24 @@ func GetBatInf() BatInfo {
 
 	batHealth := (float64(chargeFull) / float64(chargeFullDesign)) * 100
 
-	cyclesAmount, err := os.ReadFile("/sys/class/power_supply/BAT0/cycle_count")
+	cyclesAmount, err := os.ReadFile(batPath + "/cycle_count")
 	if err != nil {
 		return BatInfo{
-			Capacity:     0,
-			Status:       "",
-			BatHealth:    0,
+			Capacity:     capacity,
+			Status:       status,
+			BatHealth:    batHealth,
 			CyclesAmount: 0,
-			HasBattery:   false,
+			HasBattery:   true,
 		}
 	}
 	cyclesAm, err := strconv.Atoi(strings.TrimSpace(string(cyclesAmount)))
 	if err != nil {
 		return BatInfo{
-			Capacity:     0,
-			Status:       "",
-			BatHealth:    0,
+			Capacity:     capacity,
+			Status:       status,
+			BatHealth:    batHealth,
 			CyclesAmount: 0,
-			HasBattery:   false,
+			HasBattery:   true,
 		}
 	}
 
