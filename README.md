@@ -8,7 +8,8 @@
 * **RAM & Disk**: Used, available, and total space in GB
 * **Battery**: Charge percentage, status, health, and cycle count (auto-detects battery)
 * **Uptime**: Live system uptime
-<img width="2560" height="1600" alt="Screenshot from 2026-12-04 18-39-58" src="https://github.com/user-attachments/assets/c8762b3c-2259-45f8-81d8-9dc6d91f7525" />
+<img width="2031" height="1452" alt="5231086574315974004" src="https://github.com/user-attachments/assets/e17582f5-9ec0-4a16-af1a-b916a6ade8b7" />
+
 
 
 ### Compatibility
