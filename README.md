@@ -19,7 +19,7 @@ This program should work on virtually any modern Linux distribution (Ubuntu, Deb
 
 ### How to Download & Run
 
-**Linux**: Download `LinuxSysMon` from the [Releases](../../releases) page, run with double click or run `chmod +x LinuxSysMon`, and launch it (`./LinuxSysMon`).
+**Linux**: Download `LinuxSysMon` from the [Releases](../../releases) page, run with double click or run `chmod +x LinuxSysMon`, and launch it (`~/Downloads/LinuxSysMon`).
 
 **Build from source**:
 ```bash
@@ -27,4 +27,4 @@ go build -o LinuxSysMon .
 ./LinuxSysMon
 ```
 
-* Built using Go packages documentation from https://pkg.go.dev, Fyne guides from https://docs.fyne.io and some research help from Google AI
+* Built using Go packages documentation from https://pkg.go.dev, Fyne documentation from https://docs.fyne.io and some research help from Google AI
