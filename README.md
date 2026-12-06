@@ -5,10 +5,11 @@
 * Updates every second with color-coded labels and progress bars
 * **CPU**: Usage percentage and temperature
 * **GPUs**: Multi-GPU detection supporting NVIDIA, AMD, and Intel integrated graphics
-* **RAM & Disk**: Used, available, and total space in GB
+* **RAM & Disks**: Used, available, and total space in GB
 * **Battery**: Charge percentage, status, health, and cycle count (auto-detects battery)
 * **Uptime**: Live system uptime
-<img width="2031" height="1452" alt="5231086574315974004" src="https://github.com/user-attachments/assets/e17582f5-9ec0-4a16-af1a-b916a6ade8b7" />
+<img width="1280" height="803" alt="image" src="https://github.com/user-attachments/assets/7c0c080c-6878-48e3-a390-49edb2ce1a2a" />
+
 
 
 
