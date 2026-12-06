@@ -46,20 +46,21 @@ func main() {
 	//Building Fyne window
 	a := app.New()
 	w := a.NewWindow("Linux System Monitor by lazzurite")
-	w.Resize(fyne.NewSize(1200, 800))
+	w.Resize(fyne.NewSize(1200, 700))
 	statusLabel := widget.NewLabel("Starting the program...")
 	CPULabel := widget.NewLabel("CPU:")
 	CPUProgressBar := widget.NewProgressBar()
 	RAMLabel := widget.NewLabel("RAM:")
 	RAMProgressBar := widget.NewProgressBar()
-	DiskLabel := widget.NewLabel("Disk:")
-	DiskProgressBar := widget.NewProgressBar()
 	BatLabel := widget.NewLabel("Battery:")
 	BatProgressBar := widget.NewProgressBar()
 	UptimeLabel := widget.NewLabel("Uptime:")
 	gpuBox := container.NewVBox()
+	diskBox := container.NewVBox()
 	var gpuLabels []*widget.Label
 	var progressBars []*widget.ProgressBar
+	var diskLabels []*widget.Label
+	var diskProgressBars []*widget.ProgressBar
 	cpuColor := color.NRGBA{R: 56, G: 189, B: 248, A: 255}  // Sky blue
 	ramColor := color.NRGBA{R: 74, G: 222, B: 128, A: 255}  // Green
 	diskColor := color.NRGBA{R: 251, G: 146, B: 60, A: 255} // Orange
@@ -70,21 +71,34 @@ func main() {
 		color.NRGBA{R: 248, G: 113, B: 113, A: 255}, // Coral
 	}
 
-	w.SetContent(container.NewVBox(
-		statusLabel,
+	cpuCard := widget.NewCard("Processor", "", container.NewVBox(
 		themedLabel(cpuColor, CPULabel),
 		themedBar(cpuColor, CPUProgressBar),
-		gpuBox,
+	))
+	gpuCard := widget.NewCard("Graphics Card", "", gpuBox)
+	ramCard := widget.NewCard("Memory", "", container.NewVBox(
 		themedLabel(ramColor, RAMLabel),
 		themedBar(ramColor, RAMProgressBar),
-		themedLabel(diskColor, DiskLabel),
-		themedBar(diskColor, DiskProgressBar),
+	))
+	diskCard := widget.NewCard("Disk", "", diskBox)
+	batCard := widget.NewCard("Battery", "", container.NewVBox(
 		themedLabel(batColor, BatLabel),
 		themedBar(batColor, BatProgressBar),
-		UptimeLabel,
+	))
+	uptimeCard := widget.NewCard("Uptime", "", UptimeLabel)
+
+	//Correcting window size so it doesn't cover the whole monitor
+	leftCol := container.NewVBox(cpuCard, ramCard, batCard)
+	rightCol := container.NewVBox(gpuCard, diskCard, uptimeCard)
+	grid := container.NewGridWithColumns(2, leftCol, rightCol)
+
+	w.SetContent(container.NewBorder(
+		statusLabel,
+		nil, nil, nil,
+		container.NewVScroll(grid),
 	))
 
-	//using Fyne anonimous func to update every second (Fyne.Do)
+	//Using Fyne anonimous func to update every second (Fyne.Do)
 	go func() {
 		//If something went wrong :)
 		defer func() {
@@ -117,6 +131,7 @@ func main() {
 					gpuBox.RemoveAll()
 					for i := range stats.GPU {
 						gpuLabels[i] = widget.NewLabel("")
+						gpuLabels[i].Wrapping = fyne.TextWrapWord
 						progressBars[i] = widget.NewProgressBar()
 						c := gpuColors[i%len(gpuColors)]
 						gpuBox.Add(themedLabel(c, gpuLabels[i]))
@@ -139,12 +154,34 @@ func main() {
 					stats.RAM.Used, stats.RAM.Total, stats.RAM.Available, stats.RAM.Percent))
 				RAMProgressBar.SetValue(stats.RAM.Percent / 100)
 
-				DiskLabel.SetText(fmt.Sprintf("Disk:    %.2f / %.2f GB (Available: %.2f GB)",
-					stats.Disk.Used, stats.Disk.Total, stats.Disk.Available))
-				if stats.Disk.Total > 0 {
-					DiskProgressBar.SetValue(stats.Disk.Used / stats.Disk.Total)
-				} else {
-					DiskProgressBar.SetValue(0)
+				if len(stats.Disk) == 0 {
+					diskLabels = nil
+					diskProgressBars = nil
+					diskBox.Objects = []fyne.CanvasObject{widget.NewLabel("Disks:     None detected")}
+					diskBox.Refresh()
+				}
+				if len(diskProgressBars) != len(stats.Disk) {
+					diskLabels = make([]*widget.Label, len(stats.Disk))
+					diskProgressBars = make([]*widget.ProgressBar, len(stats.Disk))
+					diskBox.RemoveAll()
+					for i := range stats.Disk {
+						diskLabels[i] = widget.NewLabel("")
+						diskLabels[i].Wrapping = fyne.TextWrapWord
+						diskProgressBars[i] = widget.NewProgressBar()
+						c := diskColor
+						diskBox.Add(themedLabel(c, diskLabels[i]))
+						diskBox.Add(themedBar(c, diskProgressBars[i]))
+					}
+					diskBox.Refresh()
+				}
+				for i, disk := range stats.Disk {
+					diskRatio := 0.0
+					if disk.Total > 0 {
+						diskRatio = disk.Used / disk.Total
+					}
+					diskLabels[i].SetText(fmt.Sprintf("Disk %d:   %s | %.1f%% Used | %.2f / %.2f GB",
+						i, disk.Device, diskRatio*100, disk.Used, disk.Total))
+					diskProgressBars[i].SetValue(diskRatio)
 				}
 
 				if stats.Bat.HasBattery {

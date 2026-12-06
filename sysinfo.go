@@ -74,29 +74,58 @@ func GetUptime() (time.Duration, error) {
 }
 
 type DiskInfo struct {
-	Total     float64
-	Used      float64
-	Available float64
+	Device     string
+	Mountpoint string
+	Total      float64
+	Used       float64
+	Available  float64
 }
 
 // Collecting hard drive info
-func GetDiskInf() (DiskInfo, error) {
-	var stat syscall.Statfs_t
-	err := syscall.Statfs("/", &stat)
+func GetDiskInf() ([]DiskInfo, error) {
+	data, err := os.ReadFile("/proc/mounts")
 	if err != nil {
-		return DiskInfo{}, err
+		return nil, err
 	}
 
-	totalBytes := float64(stat.Blocks) * float64(stat.Bsize) / (1024 * 1024 * 1024)
-	freeBytes := float64(stat.Bavail) * float64(stat.Bsize) / (1024 * 1024 * 1024)
-	usedBytes := totalBytes - freeBytes
+	var disks []DiskInfo
+	foundDevices := make(map[string]bool)
 
-	return DiskInfo{
-		Total:     totalBytes,
-		Used:      usedBytes,
-		Available: freeBytes,
-	}, nil
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
 
+		device, mount := fields[0], fields[1]
+		if !strings.HasPrefix(device, "/dev/") || strings.HasPrefix(device, "/dev/loop") {
+			continue
+		}
+		if mount == "/boot" || mount == "/boot/efi" || foundDevices[device] {
+			continue
+		}
+
+		var stat syscall.Statfs_t
+		if err := syscall.Statfs(mount, &stat); err != nil || stat.Blocks == 0 {
+			continue
+		}
+
+		total := float64(stat.Blocks) * float64(stat.Bsize) / (1024 * 1024 * 1024)
+		if total < 1.0 {
+			continue
+		}
+		free := float64(stat.Bavail) * float64(stat.Bsize) / (1024 * 1024 * 1024)
+
+		foundDevices[device] = true
+		disks = append(disks, DiskInfo{
+			Device:     filepath.Base(device),
+			Mountpoint: mount,
+			Total:      total,
+			Used:       total - free,
+			Available:  free,
+		})
+	}
+	return disks, nil
 }
 func readCPU() (uint64, uint64) {
 	// Reading and calculating CPU usage
@@ -484,7 +513,7 @@ func GetBatInf() BatInfo {
 type Stats struct {
 	CPU    CPUInfo
 	RAM    RAMInfo
-	Disk   DiskInfo
+	Disk   []DiskInfo
 	GPU    []GPUInfo
 	Bat    BatInfo
 	Uptime time.Duration
@@ -495,7 +524,7 @@ func CollectStats() Stats {
 	var ram RAMInfo
 	var bat BatInfo
 	var gpu []GPUInfo
-	var disk DiskInfo
+	var disk []DiskInfo
 	var uptime time.Duration
 
 	proc = GetCPUInf()
